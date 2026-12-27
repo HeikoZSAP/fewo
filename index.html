@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferienwohnungen Buchungen</title>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1d2127;--mut:#656b74;--line:#e2e0da;--a:#2a78d6;--b:#c9521f;--own:#777;--warn:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#131518;--card:#1c1f24;--ink:#eceef1;--mut:#9aa1ab;--line:#31353c;--a:#3987e5;--b:#d95926;--own:#888;--warn:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:14px 12px 90px}h1{font-size:20px;margin:0 0 10px}h2{font-size:15px;margin:18px 0 8px}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button{cursor:pointer}.pri{background:var(--a);border-color:var(--a);color:#fff;font-weight:600}
+nav{display:flex;gap:4px;margin-bottom:12px}nav button{flex:1;padding:8px 2px;font-size:13px}nav button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.mut{color:var(--mut);font-size:13px}.warn{color:var(--warn);font-weight:600}
+table{width:100%;border-collapse:collapse;background:var(--card);font-variant-numeric:tabular-nums}
+td,th{border:1px solid var(--line);padding:6px;text-align:right;font-size:13px}th:first-child,td:first-child{text-align:left}
+.cal td,.cal th{text-align:left;width:42%}.cal td:first-child,.cal th:first-child{width:16%;white-space:nowrap}
+.cal td[data-u]{cursor:pointer}.cal .we td:first-child{font-weight:700}
+.occ{color:#fff;font-weight:600;border-radius:5px;padding:2px 6px;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:36vw}
+.cal td.turn,.card.turn{background:#d32f2f33;border:2px solid var(--warn)}.turn small{display:block;color:var(--warn);font-weight:700}
+.u0{background:var(--a)}.u1{background:var(--b)}.own{background:var(--own)}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px}.kpis b{display:block;font-size:20px}
+.chart{display:flex;align-items:flex-end;gap:4px;height:150px}.chart>div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;height:100%}
+.chart i{display:block;border-radius:2px}.x{display:flex;gap:4px}.x span{flex:1;text-align:center;font-size:11px;color:var(--mut)}
+.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 5px 0 0}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(440px,94vw);padding:14px}
+dialog::backdrop{background:#0008}label{display:block;font-size:13px;color:var(--mut);margin-top:8px}
+label input,label select,label textarea{display:block;width:100%;color:var(--ink);font-size:16px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#add{position:fixed;right:16px;bottom:16px;border-radius:30px;padding:13px 20px;box-shadow:0 4px 14px #0005}
+</style>
+</head>
+<body>
+<main>
+<h1>Meine Ferienwohnungen</h1>
+<div class="bar"><button id="login" class="pri" hidden>Mit Microsoft anmelden</button><button id="logout" hidden>Abmelden</button></div>
+<nav id="nav"></nav>
+<p id="status" class="mut"></p>
+<div id="view"></div>
+</main>
+<button id="add" class="pri" disabled>+ Buchung</button>
+<dialog id="dlg"><form id="f">
+<strong id="ft">Neue Buchung</strong>
+<label>Wohnung<select id="unit"></select></label>
+<label>Quelle<select id="channel"><option>Airbnb</option><option>FeWo-direkt</option><option>Direkt</option><option value="Eigen">Eigennutzung / gesperrt</option></select></label>
+<label>Gast<input id="guest" maxlength="80"></label>
+<div class="two"><label>Anreise<input id="from" type="date" required></label><label>Abreise<input id="to" type="date" required></label></div>
+<div class="two"><label>Gesamtpreis € (Gast zahlt)<input id="total" type="number" min="0" step="0.01" inputmode="decimal"></label><label>Provision / Gebühren €<input id="fee" type="number" min="0" step="0.01" inputmode="decimal"></label></div>
+<label>Personen<input id="persons" type="number" min="1" inputmode="numeric"></label>
+<label>Notiz<textarea id="note" rows="2" maxlength="500"></textarea></label>
+<p id="err" class="warn"></p>
+<div class="bar"><button type="button" id="del">Löschen</button><span><button type="button" id="cancel">Abbrechen</button> <button class="pri" id="save">Speichern</button></span></div>
+</form></dialog>
+<script>
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const eur=n=>n.toLocaleString('de-DE',{style:'currency',currency:'EUR',maximumFractionDigits:0});
+const DAY=864e5,num=s=>Date.parse(s+'T00:00:00Z'),iso=t=>new Date(t).toISOString().slice(0,10);
+const de=s=>new Date(num(s)).toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',timeZone:'UTC'});
+const now=new Date(),today=iso(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()));
+let db=null,list=[],units=['Wohnung 1','Wohnung 2'],tab='Kalender',month=today.slice(0,7),year=+today.slice(0,4),editId=null,armed=false;
+
+// ===== HIER die Anwendungs-ID (Client-ID) aus der Microsoft-App-Registrierung eintragen =====
+const CLIENT_ID='HIER-CLIENT-ID-EINTRAGEN';
+
+const AUTH='https://login.microsoftonline.com/common/oauth2/v2.0/',SCOPE='Files.ReadWrite.AppFolder offline_access';
+const ITEM='https://graph.microsoft.com/v1.0/me/drive/special/approot:/ferienwohnungen-daten.json';
+const REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
+let cache={},seen='',ready=false,queue=Promise.resolve();
+const subs=[];
+const read=()=>cache;
+const emit=()=>subs.forEach(f=>f());
+const day=/^\d{4}-\d{2}-\d{2}$/;
+const valid=d=>d&&typeof d==='object'&&!Array.isArray(d)&&Object.entries(d).every(([k,v])=>v&&(k==='meta/settings'?Array.isArray(v.units):/^bookings\/\w+$/.test(k)&&day.test(v.from)&&day.test(v.to)));
+
+// Anmeldung bei Microsoft (OAuth 2.0 mit PKCE)
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
+const tokens=()=>JSON.parse(localStorage.getItem('fewo-token')||'null');
+async function login(){
+  const verifier=random(),state=random();
+  sessionStorage.setItem('fewo-pkce',JSON.stringify({verifier,state}));
+  const challenge=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));
+  location.assign(AUTH+'authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',redirect_uri:REDIRECT,scope:SCOPE,state,code_challenge:challenge,code_challenge_method:'S256'}));
+}
+async function requestToken(params){
+  const r=await fetch(AUTH+'token',{method:'POST',body:new URLSearchParams({client_id:CLIENT_ID,scope:SCOPE,...params})});
+  const j=await r.json();
+  if(!r.ok){if(j.error==='invalid_grant')signedOut();throw new Error(j.error)}
+  localStorage.setItem('fewo-token',JSON.stringify({access:j.access_token,refresh:j.refresh_token,until:Date.now()+(j.expires_in-60)*1000}));
+}
+async function accessToken(){
+  let t=tokens();if(!t){signedOut();throw new Error('login')}
+  if(Date.now()>t.until){await requestToken({grant_type:'refresh_token',refresh_token:t.refresh});t=tokens()}
+  return t.access;
+}
+function signedOut(){
+  ready=false;localStorage.removeItem('fewo-token');$('add').disabled=true;$('login').hidden=false;$('logout').hidden=true;
+  $('status').textContent='Bitte mit Microsoft anmelden.';
+}
+
+// Datendatei in OneDrive (Apps/<Name der App>/)
+const graph=async(url,opt={})=>fetch(url,{...opt,cache:'no-store',headers:{...opt.headers,Authorization:'Bearer '+await accessToken()}});
+async function load(){
+  const r=await graph(ITEM);
+  if(r.status===404){
+    const c=await graph(ITEM+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',headers:{'Content-Type':'application/json'},body:'{}'});
+    if(!c.ok&&c.status!==409)throw new Error('HTTP '+c.status);
+    return load();
+  }
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const meta=await r.json();
+  const f=await fetch(meta['@microsoft.graph.downloadUrl'],{cache:'no-store'});
+  if(!f.ok)throw new Error('HTTP '+f.status);
+  const text=await f.text(),d=JSON.parse(text);
+  if(!valid(d))throw new Error('Format');
+  cache=d;if(text!==seen){seen=text;emit()}
+  return{d,etag:meta.eTag};
+}
+// Vor jeder Änderung neu laden; bei gleichzeitiger Änderung (412) erneut versuchen
+function change(fn){
+  const job=queue.then(async()=>{
+    for(let i=0;i<3;i++){
+      const{d,etag}=await load(),next={...d};fn(next);
+      const r=await graph(ITEM+':/content',{method:'PUT',headers:{'Content-Type':'application/json','If-Match':etag},body:JSON.stringify(next,null,1)});
+      if(r.ok){cache=next;seen='';emit();return}
+      if(r.status!==412&&r.status!==409)throw new Error('HTTP '+r.status);
+    }
+    throw new Error('Konflikt');
+  });
+  queue=job.catch(()=>{});return job;
+}
+const local={
+  doc:p=>({
+    set:v=>change(d=>{d[p]=v}),
+    update:v=>change(d=>{if(d[p])d[p]={...d[p],...v}}),
+    delete:()=>change(d=>{delete d[p]}),
+    onSnapshot(cb){const f=()=>{const v=cache[p];cb({exists:!!v,data:()=>v})};subs.push(f)}
+  }),
+  collection:c=>({onSnapshot(cb){const f=()=>cb({docs:Object.entries(cache).filter(([k])=>k.startsWith(c+'/')).map(([k,v])=>({id:k.slice(c.length+1),data:()=>v}))});subs.push(f)}})
+};
+function refresh(){
+  if(!tokens())return;
+  queue=queue.then(load).then(()=>{ready=true;$('status').textContent='';$('add').disabled=false;$('login').hidden=true;$('logout').hidden=false;emit()})
+    .catch(e=>{if(tokens())$('status').textContent='OneDrive nicht erreichbar ('+e.message+').'});
+}
+async function start(){
+  if(CLIENT_ID.startsWith('HIER')){$('status').textContent='Es fehlt noch die Client-ID in der index.html.';return}
+  $('login').onclick=login;
+  $('logout').onclick=()=>{localStorage.removeItem('fewo-token');location.reload()};
+  const p=new URLSearchParams(location.search);
+  if(p.has('code')||p.has('error')){
+    const s=JSON.parse(sessionStorage.getItem('fewo-pkce')||'null');sessionStorage.removeItem('fewo-pkce');
+    history.replaceState(null,'',REDIRECT);
+    if(p.has('code')&&s&&p.get('state')===s.state){
+      try{await requestToken({grant_type:'authorization_code',code:p.get('code'),redirect_uri:REDIRECT,code_verifier:s.verifier})}catch(e){}
+    }
+  }
+  if(!tokens()){signedOut();return}
+  $('status').textContent='Lade Buchungen …';refresh();
+  addEventListener('focus',refresh);setInterval(()=>{if(!document.hidden)refresh()},30000);
+}
+function save(filename,data){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data]));a.download=filename;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+async function restore(file){
+  try{
+    if(!ready)throw new Error();
+    const d=JSON.parse(await file.text());if(!valid(d))throw new Error();
+    if(confirm('Alle Daten in OneDrive durch die Sicherung ersetzen?'))await change(c=>{for(const k in c)delete c[k];Object.assign(c,d)});
+  }catch(e){$('status').textContent='Sicherung konnte nicht geladen werden.'}
+}
+
+const TABS=['Kalender','Buchungen','Auswertung','Wechsel'];
+const nights=b=>Math.round((num(b.to)-num(b.from))/DAY);
+const cls=b=>b.channel==='Eigen'?'own':'u'+b.unit;
+const nameOf=b=>b.channel==='Eigen'?(b.guest||'Gesperrt'):(b.guest||b.channel);
+
+function stats(start,end,unit){
+  let n=0,rev=0,fee=0;
+  for(const b of list){
+    if(b.channel==='Eigen'||(unit!=null&&b.unit!==unit))continue;
+    const k=Math.max(0,(Math.min(num(b.to),end)-Math.max(num(b.from),start))/DAY);
+    if(!k)continue;
+    n+=k;rev+=(+b.total||0)*k/nights(b);fee+=(+b.fee||0)*k/nights(b);
+  }
+  return{n,rev,fee};
+}
+
+const turnover=(u,d)=>list.some(o=>o.unit===u&&o.to===d)&&list.some(o=>o.unit===u&&o.from===d&&o.channel!=='Eigen');
+
+function render(){
+  $('nav').innerHTML=TABS.map(t=>`<button data-tab="${t}" aria-pressed="${t===tab}">${t}</button>`).join('');
+  $('view').innerHTML={Kalender:calendar,Buchungen:bookings,Auswertung:report,Wechsel:changes}[tab]();
+}
+
+function calendar(){
+  const [y,m]=month.split('-').map(Number),days=new Date(Date.UTC(y,m,0)).getUTCDate();
+  let rows='';
+  for(let d=1;d<=days;d++){
+    const s=month+'-'+String(d).padStart(2,'0'),wd=new Date(num(s)).getUTCDay();
+    rows+=`<tr class="${wd===0||wd===6?'we':''}"><td>${esc(de(s).replace(/\.,?/,'').slice(0,8))}${s===today?' •':''}</td>`+[0,1].map(u=>{
+      const hit=list.filter(b=>b.unit===u&&b.from<=s&&s<b.to);
+      const sw=turnover(u,s);
+      return `<td ${sw?'class="turn" title="Abreise und Anreise am selben Tag"':''} data-u="${u}" data-d="${s}" ${hit[0]?`data-id="${esc(hit[0].id)}"`:''}>${hit.map(b=>`<span class="occ ${cls(b)}">${b.from===s?'→ ':''}${esc(nameOf(b))}</span>`).join('')}${sw?'<small>⇄ Wechsel</small>':''}</td>`;
+    }).join('')+'</tr>';
+  }
+  const title=new Date(Date.UTC(y,m-1,1)).toLocaleDateString('de-DE',{month:'long',year:'numeric',timeZone:'UTC'});
+  return `<div class="bar"><button data-m="-1" aria-label="Voriger Monat">‹</button><strong>${title}</strong><button data-m="1" aria-label="Nächster Monat">›</button></div>
+  <table class="cal"><tr><th>Nacht</th><th>${esc(units[0])}</th><th>${esc(units[1])}</th></tr>${rows}</table><p class="mut">Freie Nacht antippen, um zu buchen. Der Abreisetag bleibt frei. Rot: Abreise und Anreise am selben Tag.</p>`;
+}
+
+function bookings(){
+  const l=[...list].sort((a,b)=>b.from.localeCompare(a.from));
+  return `<div class="bar"><button id="csv">CSV exportieren</button><button id="names">Wohnungen umbenennen</button></div><div class="bar"><button id="backup">Sicherung speichern</button><label style="margin:0">Sicherung laden<input type="file" id="restore" accept=".json"></label></div><div id="ren"></div>`+
+  (l.length?l.map(b=>`<div class="card" data-id="${esc(b.id)}" role="button" tabindex="0"><div class="bar" style="margin:0"><strong><span class="key ${cls(b)}"></span>${esc(nameOf(b))}</strong><span>${b.channel==='Eigen'?'':eur(+b.total||0)}</span></div><div class="mut">${esc(units[b.unit])} · ${de(b.from)} – ${de(b.to)} ${b.to.slice(0,4)} · ${nights(b)} Nächte · ${esc(b.channel==='Eigen'?'Eigennutzung':b.channel)}${b.note?'<br>'+esc(b.note):''}</div></div>`).join(''):'<p class="mut">Noch keine Buchungen.</p>');
+}
+
+function report(){
+  const start=Date.UTC(year,0,1),end=Date.UTC(year+1,0,1),len=(end-start)/DAY;
+  const all=stats(start,end);
+  const months=[...Array(12)].map((_,i)=>[Date.UTC(year,i,1),Date.UTC(year,i+1,1)]);
+  const data=months.map(([s,e])=>[stats(s,e,0),stats(s,e,1),(e-s)/DAY]);
+  const max=Math.max(1,...data.map(d=>d[0].rev+d[1].rev));
+  const M=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+  const pct=(n,d)=>Math.round(n/d*100)+' %';
+  const perUnit=[0,1].map(u=>{const s=stats(start,end,u);return `<tr><td><span class="key u${u}"></span>${esc(units[u])}</td><td>${eur(s.rev)}</td><td>${s.n}</td><td>${pct(s.n,len)}</td><td>${s.n?eur(s.rev/s.n):'–'}</td></tr>`}).join('');
+  const src=['Airbnb','FeWo-direkt','Direkt'].map(c=>{let r=0,f=0,n=0;for(const b of list)if(b.channel===c){const k=Math.max(0,(Math.min(num(b.to),end)-Math.max(num(b.from),start))/DAY);if(k){r+=(+b.total||0)*k/nights(b);f+=(+b.fee||0)*k/nights(b);n+=k}}return `<tr><td>${c}</td><td>${n}</td><td>${eur(r)}</td><td>${eur(f)}</td></tr>`}).join('');
+  return `<div class="bar"><button data-y="-1" aria-label="Voriges Jahr">‹</button><strong>${year}</strong><button data-y="1" aria-label="Nächstes Jahr">›</button></div>
+  <div class="kpis"><div class="card">Umsatz<b>${eur(all.rev)}</b></div><div class="card">Nach Gebühren<b>${eur(all.rev-all.fee)}</b></div><div class="card">Auslastung<b>${pct(all.n,2*len)}</b></div><div class="card">Ø Nachtpreis<b>${all.n?eur(all.rev/all.n):'–'}</b></div></div>
+  <h2>Umsatz pro Monat</h2><div class="card"><div class="mut">${[0,1].map(u=>`<span class="key u${u}"></span>${esc(units[u])} `).join('')} · höchster Monat ${eur(data.some(d=>d[0].rev+d[1].rev)?max:0)}</div>
+  <div class="chart">${data.map((d,i)=>`<div title="${M[i]}: ${eur(d[0].rev+d[1].rev)}">${[1,0].map(u=>`<i class="u${u}" style="height:${d[u].rev/max*95}%"></i>`).join('')}</div>`).join('')}</div><div class="x">${M.map(m=>`<span>${m[0]}</span>`).join('')}</div></div>
+  <h2>Je Wohnung</h2><table><tr><th>Wohnung</th><th>Umsatz</th><th>Nächte</th><th>Ausl.</th><th>Ø Nacht</th></tr>${perUnit}</table>
+  <h2>Monate im Detail</h2><table><tr><th>Monat</th>${[0,1].map(u=>`<th>${esc(units[u])}</th><th>Ausl.</th>`).join('')}</tr>${data.map((d,i)=>`<tr><td>${M[i]}</td>${[0,1].map(u=>`<td>${eur(d[u].rev)}</td><td>${pct(d[u].n,d[2])}</td>`).join('')}</tr>`).join('')}</table>
+  <h2>Je Quelle</h2><table><tr><th>Quelle</th><th>Nächte</th><th>Umsatz</th><th>Gebühren</th></tr>${src}</table>
+  <p class="mut">Buchungen über Monats- oder Jahresgrenzen werden anteilig nach Nächten verteilt. Eigennutzung zählt nicht zur Auslastung.</p>`;
+}
+
+function changes(){
+  const limit=iso(num(today)+60*DAY),ev=[];
+  for(const b of list){
+    if(b.from>=today&&b.from<=limit&&b.channel!=='Eigen')ev.push({d:b.from,t:1,b});
+    if(b.to>=today&&b.to<=limit)ev.push({d:b.to,t:0,b});
+  }
+  ev.sort((a,b)=>a.d.localeCompare(b.d)||a.b.unit-b.b.unit||a.t-b.t);
+  return '<p class="mut">Nächste 60 Tage</p>'+(ev.length?ev.map(e=>{
+    const same=turnover(e.b.unit,e.d);
+    return `<div class="card${same?' turn':''}"><strong>${de(e.d)} · ${e.t?'Anreise':'Abreise'}</strong><br><span class="key ${cls(e.b)}"></span>${esc(units[e.b.unit])}: ${esc(nameOf(e.b))}${e.b.persons?' · '+esc(e.b.persons)+' Pers.':''}${same?'<div class="warn">Wechsel am selben Tag</div>':''}${e.t?'':`<div><input type="checkbox" id="c-${esc(e.b.id)}" data-clean="${esc(e.b.id)}" ${e.b.cleaned?'checked':''}> <label for="c-${esc(e.b.id)}" style="display:inline">Reinigung erledigt</label></div>`}</div>`;
+  }).join(''):'<p class="mut">Keine An- oder Abreisen.</p>');
+}
+
+function open(b,preset){
+  editId=b?b.id:null;armed=false;$('f').reset();$('err').textContent='';
+  $('unit').innerHTML=units.map((u,i)=>`<option value="${i}">${esc(u)}</option>`).join('');
+  $('ft').textContent=b?'Buchung bearbeiten':'Neue Buchung';$('del').textContent='Löschen';$('del').style.visibility=b?'visible':'hidden';
+  const v=b||preset||{};
+  for(const k of ['unit','channel','guest','from','to','total','fee','persons','note'])if(v[k]!=null&&v[k]!=='')$(k).value=v[k];
+  $('dlg').showModal();
+}
+const fail=e=>{$('status').textContent='Speichern nicht möglich ('+(e&&e.code||'Fehler')+'). Bitte erneut versuchen.'};
+
+$('f').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const b={unit:+$('unit').value,channel:$('channel').value,guest:$('guest').value.trim(),from:$('from').value,to:$('to').value,total:+$('total').value||0,fee:+$('fee').value||0,persons:+$('persons').value||0,note:$('note').value.trim()};
+  if(!(b.to>b.from)){$('err').textContent='Die Abreise muss nach der Anreise liegen.';return}
+  const clash=list.find(o=>o.id!==editId&&o.unit===b.unit&&b.from<o.to&&o.from<b.to);
+  if(clash){$('err').textContent='Überschneidung mit '+nameOf(clash)+' ('+de(clash.from)+' – '+de(clash.to)+').';return}
+  const old=list.find(o=>o.id===editId);b.cleaned=old&&old.to===b.to&&old.unit===b.unit?!!old.cleaned:false;
+  $('save').disabled=true;
+  try{
+    const id=editId||'b'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    await db.doc('bookings/'+id).set(b);$('dlg').close();
+  }catch(x){$('err').textContent='Speichern fehlgeschlagen. Bitte erneut versuchen.'}
+  $('save').disabled=false;
+});
+$('cancel').onclick=()=>$('dlg').close();
+$('add').onclick=()=>open();
+$('del').onclick=async()=>{
+  if(!armed){armed=true;$('del').textContent='Wirklich löschen?';return}
+  try{await db.doc('bookings/'+editId).delete();$('dlg').close()}catch(x){$('err').textContent='Löschen fehlgeschlagen.'}
+};
+$('nav').onclick=e=>{const t=e.target.dataset.tab;if(t){tab=t;render()}};
+$('view').addEventListener('click',async e=>{
+  const t=e.target;
+  if(t.dataset.clean){try{await db.doc('bookings/'+t.dataset.clean).update({cleaned:t.checked})}catch(x){fail(x)}return}
+  if(t.dataset.m){const [y,m]=month.split('-').map(Number);month=iso(Date.UTC(y,m-1+ +t.dataset.m,1)).slice(0,7);render();return}
+  if(t.dataset.y){year+=+t.dataset.y;render();return}
+  if(t.id==='names'){$('ren').innerHTML=`<div class="card"><label>Wohnung 1<input id="n0" maxlength="30" value="${esc(units[0])}"></label><label>Wohnung 2<input id="n1" maxlength="30" value="${esc(units[1])}"></label><p><button id="nsave" class="pri">Namen speichern</button></p></div>`;return}
+  if(t.id==='nsave'){try{await db.doc('meta/settings').set({units:[$('n0').value.trim()||'Wohnung 1',$('n1').value.trim()||'Wohnung 2']})}catch(x){fail(x)}return}
+  if(t.id==='backup'){try{save('ferienwohnungen-sicherung.json',JSON.stringify(read(),null,1))}catch(x){fail(x)}return}
+  if(t.id==='csv'){
+    const q=v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+    const n=v=>String(v||0).replace('.',',');
+    const rows=[['Wohnung','Quelle','Gast','Anreise','Abreise','Nächte','Gesamtpreis','Gebühren','Personen','Notiz'].join(';'),...list.map(b=>[q(units[b.unit]),q(b.channel),q(b.guest),b.from,b.to,nights(b),n(b.total),n(b.fee),b.persons||'',q(b.note)].join(';'))];
+    save('buchungen.csv','\ufeff'+rows.join('\r\n'));
+    return;
+  }
+  const el=t.closest('[data-id],[data-u]');
+  if(el&&db){
+    if(el.dataset.id)open(list.find(b=>b.id===el.dataset.id));
+    else open(null,{unit:el.dataset.u,from:el.dataset.d,to:iso(num(el.dataset.d)+DAY)});
+  }
+});
+
+$('view').addEventListener('change',e=>{if(e.target.id==='restore'&&e.target.files[0])restore(e.target.files[0])});
+render();
+db=local;
+db.collection('bookings').onSnapshot(s=>{
+  $('status').textContent='';$('add').disabled=false;
+  list=s.docs.map(d=>({...d.data(),id:d.id})).filter(b=>b.to>b.from&&(b.unit===0||b.unit===1));render();
+},fail);
+db.doc('meta/settings').onSnapshot(s=>{const u=s.exists&&s.data().units;if(u){units=[String(u[0]),String(u[1])];render()}},fail);
+start();
+</script>
+</body>
+</html>
