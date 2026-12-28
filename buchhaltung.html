@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferienwohnung Buchhaltung</title>
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--ink:#1d2127;--mut:#656b74;--line:#e2e0da;--a:#2a78d6;--b:#c9521f;--own:#777;--warn:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#131518;--card:#1c1f24;--ink:#eceef1;--mut:#9aa1ab;--line:#31353c;--a:#3987e5;--b:#d95926;--own:#888;--warn:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:14px 12px 90px}h1{font-size:20px;margin:0 0 10px}h2{font-size:15px;margin:18px 0 8px}
+button,input,select,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+button{cursor:pointer}.pri{background:var(--a);border-color:var(--a);color:#fff;font-weight:600}
+nav{display:flex;gap:4px;margin-bottom:12px}nav button{flex:1;padding:8px 2px;font-size:13px}nav button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.bar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.mut{color:var(--mut);font-size:13px}.warn{color:var(--warn);font-weight:600}
+table{width:100%;border-collapse:collapse;background:var(--card);font-variant-numeric:tabular-nums}
+td,th{border:1px solid var(--line);padding:6px;text-align:right;font-size:13px}th:first-child,td:first-child{text-align:left}
+.cal td,.cal th{text-align:left;width:42%}.cal td:first-child,.cal th:first-child{width:16%;white-space:nowrap}
+.cal td[data-u]{cursor:pointer}.cal .we td:first-child{font-weight:700}
+.occ{color:#fff;font-weight:600;border-radius:5px;padding:2px 6px;display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:36vw}
+.cal td.turn,.card.turn{background:#d32f2f33;border:2px solid var(--warn)}.turn small{display:block;color:var(--warn);font-weight:700}
+.u0{background:var(--a)}.u1{background:var(--b)}.own{background:var(--own)}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px}.kpis b{display:block;font-size:20px}
+.chart{display:flex;align-items:flex-end;gap:4px;height:150px}.chart>div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;height:100%}
+.chart i{display:block;border-radius:2px}.x{display:flex;gap:4px}.x span{flex:1;text-align:center;font-size:11px;color:var(--mut)}
+.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 5px 0 0}
+dialog{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;width:min(440px,94vw);padding:14px}
+dialog::backdrop{background:#0008}label{display:block;font-size:13px;color:var(--mut);margin-top:8px}
+label input,label select,label textarea{display:block;width:100%;color:var(--ink);font-size:16px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#add{position:fixed;right:16px;bottom:16px;border-radius:30px;padding:13px 20px;box-shadow:0 4px 14px #0005}
+.f{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.f>*{flex:1;min-width:110px}
+.scroll{overflow-x:auto}.scroll td,.scroll th{white-space:nowrap}tr.sum td{font-weight:700}
+nav button{font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>Buchhaltung Ferienwohnungen</h1>
+<div class="bar"><button id="login" class="pri" hidden>Mit Microsoft anmelden</button><button id="logout" hidden>Abmelden</button><a href="./">Zu den Buchungen</a></div>
+<nav id="nav"></nav>
+<p id="status" class="mut"></p>
+<div id="view"></div>
+</main>
+<button id="add" class="pri" hidden></button>
+<dialog id="dlg"><form id="f">
+<strong id="ft"></strong><div id="fields"></div><p id="err" class="warn"></p>
+<div class="bar"><button type="button" id="del">Löschen</button><span><button type="button" id="cancel">Abbrechen</button> <button class="pri" id="save">Speichern</button></span></div>
+</form></dialog>
+<script>
+const CLIENT_ID='7193b652-82e4-4012-8c30-6f7f6548c791';
+const $=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const eur=n=>(Math.round(n*100)/100||0).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const r2=n=>Math.round(n*100)/100;
+const sum=(a,k)=>a.reduce((t,x)=>t+(+x[k]||0),0);
+const deDate=s=>s?s.split('-').reverse().join('.'):'ohne Datum';
+const ROM=['I','II','III','IV'];
+const quarterOf=d=>d?d.slice(0,4)+' - '+ROM[Math.floor((+d.slice(5,7)-1)/3)]+'.':'';
+const qKey=q=>q.slice(0,4)+ROM.indexOf(q.slice(7,-1));
+const now=new Date(),today=new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())).toISOString().slice(0,10);
+const emptyData=()=>({app:'buchhaltung',version:1,lists:{wohnungen:['Gemeinsam','Wohnung 1','Wohnung 2'],saetze:{'Voller Satz - 19 %':19,'Reduzierter Satz - 7 %':7,'Nicht steuerbar':0,'Steuefrei - § 19 UStG':0,'Steuerfrei - Ausland':0,'Steuerfrei - sonstiges':0},arten:['Direkte Kosten','Geringwertige Wirtschaftsgüter','Wohnungseinrichtung','Wohnung'],kostenarten:['Einrichtung','Hausgeld','Steuer','Strom','Verbrauchsmaterial','Werkzeug','Reinigung','Werbung','Kurtaxe','Fahrtkosten','Zinsen','Buchungsplatform','Versicherung','Reparatur','Internet','Übernachtung','Bürobedarf','Grundsteuer','Kreditkosten','Sonstiges'],portale:['AirBnB','Fewo/VBRO','Direkt'],erloesarten:['Vermietung','Anlagenverkauf','No-Show','Sonstiges']},ausgaben:{},erloese:{}});
+
+// [Feld, Beschriftung, Typ, Liste, Pflicht]
+const FIELDS={
+ ausgaben:[['datum','Rechnungsdatum','date','',1],['quartal','Quartal','select','quartale',1],['wohnung','Wohnung','select','wohnungen',1],['lieferant','Lieferant','text','',1],['nr','Rechnungs-Nr.','text','',1],['leistung','Lieferung und Leistung','text','',1],['art','Art der Aufwendung','select','arten',1],['kostenart','Kostenart','select','kostenarten'],['brutto','Brutto €','number','',1],['satz','Steuersatz','select','saetze',1],['netto','Netto €','number','',1],['steuer','Steuerbetrag €','number','',1],['aktivierung','Aktivierung','date'],['afa','Abschreibungsdauer (Jahre)','number']],
+ erloese:[['datum','Datum','date','',1],['quartal','Quartal','select','quartale',1],['wohnung','Wohnung','select','wohnungen',1],['erloesart','Art des Erlöses','select','erloesarten'],['kunde','Kunde','text','',1],['portal','Portal','select','portale'],['von','Zeitraum ab','date'],['bis','Zeitraum bis','date'],['brutto','Brutto €','number','',1],['satz','Steuersatz','select','saetze',1],['netto','Netto €','number','',1],['steuer','Steuerbetrag €','number','',1],['kurtaxe','Steuerfreie Kurtaxe €','number']]};
+
+let data=emptyData(),tab='Übersicht',fq='',fw='',search='',shown=100,editKind='',editId=null,armed=false,ready=false,seen='',queue=Promise.resolve();
+const rows=k=>Object.entries(data[k]).map(([id,x])=>({...x,id}));
+const quarters=()=>{const y=now.getFullYear();return[...new Set([...rows('ausgaben'),...rows('erloese')].map(x=>x.quartal).concat([y,y+1].flatMap(j=>ROM.map(r=>j+' - '+r+'.'))).filter(Boolean))].sort((a,b)=>qKey(a).localeCompare(qKey(b)))};
+const usedQuarters=()=>[...new Set([...rows('ausgaben'),...rows('erloese')].map(x=>x.quartal))].filter(Boolean).sort((a,b)=>qKey(a).localeCompare(qKey(b)));
+const opts=(list,sel,all)=>(all!=null?`<option value="">${esc(all)}</option>`:'')+list.map(o=>`<option${o===sel?' selected':''}>${esc(o)}</option>`).join('');
+const off=x=>Math.abs((+x.netto||0)+(+x.steuer||0)-(+x.brutto||0))>0.02;
+const filtered=k=>rows(k).filter(x=>(!fq||x.quartal===fq)&&(!fw||x.wohnung===fw)&&(!search||Object.values(x).join(' ').toLowerCase().includes(search.toLowerCase())));
+
+const TABS=['Übersicht','Ausgaben','Erlöse','Umsatzsteuer'];
+const kindOf=()=>tab==='Ausgaben'?'ausgaben':tab==='Erlöse'?'erloese':null;
+function render(){
+  $('nav').innerHTML=TABS.map(t=>`<button data-tab="${t}" aria-pressed="${t===tab}">${t}</button>`).join('');
+  const k=kindOf();$('add').hidden=!k||!ready;$('add').textContent=k==='ausgaben'?'+ Ausgabe':'+ Erlös';
+  const q=`<select id="fq" aria-label="Quartal">${opts(usedQuarters(),fq,'Alle Quartale')}</select>`;
+  if(k){
+    $('view').innerHTML=`<div class="f">${q}<select id="fw" aria-label="Wohnung">${opts(data.lists.wohnungen,fw,'Alle Wohnungen')}</select><input id="search" placeholder="Suchen" value="${esc(search)}"></div><div id="list"></div><div class="bar"><button id="csv">CSV exportieren</button></div>`;
+    renderList();
+  }else if(tab==='Umsatzsteuer')$('view').innerHTML=`<div class="f">${q}</div>`+vat();
+  else $('view').innerHTML=`<div class="f">${q}</div>`+overview();
+}
+function renderList(){
+  const k=kindOf(),l=filtered(k).sort((a,b)=>(b.datum||'').localeCompare(a.datum||''));
+  $('list').innerHTML=`<p><strong>${l.length} Einträge</strong> · Brutto ${eur(sum(l,'brutto'))} · Netto ${eur(sum(l,'netto'))}</p>`+l.slice(0,shown).map(x=>`<div class="card" role="button" tabindex="0" data-id="${esc(x.id)}"><div class="bar" style="margin:0"><strong>${esc(k==='ausgaben'?x.lieferant:x.kunde)}</strong><span>${eur(+x.brutto||0)}</span></div><div class="mut">${deDate(x.datum)} · ${esc(x.wohnung)} · ${esc(k==='ausgaben'?x.leistung:x.erloesart+' · '+x.portal)}</div>${off(x)?'<div class="warn">⚠ Netto + Steuer ≠ Brutto</div>':''}${x.datum?'':'<div class="warn">⚠ Datum fehlt</div>'}</div>`).join('')+(l.length>shown?'<p><button id="more">Mehr anzeigen</button></p>':'');
+}
+const table=(head,body)=>`<div class="scroll"><table><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${body.map(r=>`<tr class="${r.sum?'sum':''}"><td>${esc(r[0])}</td>${r.slice(1).map(v=>`<td>${eur(v)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+function overview(){
+  const inQ=x=>!fq||x.quartal===fq,A=rows('ausgaben').filter(inQ),E=rows('erloese').filter(inQ);
+  const W=data.lists.wohnungen,cols=[null,...W];
+  const val=(src,w,art)=>sum(src.filter(x=>(!w||x.wohnung===w)&&(!art||x.art===art)),'netto');
+  const line=(label,fn)=>[label,...cols.map(fn)];
+  const profit=line('Gewinn/Verlust',w=>val(E,w)-val(A,w,'Direkte Kosten')-val(A,w,'Geringwertige Wirtschaftsgüter'));profit.sum=true;
+  const t1=[line('Einnahmen',w=>val(E,w)),line('Direkte Kosten',w=>val(A,w,'Direkte Kosten')),line('GWGs',w=>val(A,w,'Geringwertige Wirtschaftsgüter')),profit];
+  const t2=data.lists.arten.filter(a=>a!=='Direkte Kosten'&&a!=='Geringwertige Wirtschaftsgüter').map(a=>line(a,w=>val(A,w,a)));
+  const D=A.filter(x=>x.art==='Direkte Kosten'),qs=fq?[fq]:usedQuarters();
+  const kinds=[...new Set(D.map(x=>x.kostenart||'ohne Kostenart'))].sort();
+  const byKind=(k,q)=>sum(D.filter(x=>(k==null||(x.kostenart||'ohne Kostenart')===k)&&(!q||x.quartal===q)),'netto');
+  const t3=kinds.map(k=>[k,...qs.map(q=>byKind(k,q)),byKind(k)]);const total=['Gesamt',...qs.map(q=>byKind(null,q)),byKind(null)];total.sum=true;t3.push(total);
+  const head=['','Gesamt',...W];
+  return `<h2>Einnahmen und Ausgaben (netto)</h2>${table(head,t1)}<h2>Anschaffungen (nicht im Gewinn)</h2>${table(head,t2)}<p class="mut">Abschreibungen werden nicht berechnet.</p><h2>Direkte Kosten nach Kostenart</h2>${table(['Kostenart',...qs,'Gesamt'],t3)}
+  <h2>Datensicherung</h2><div class="card"><button id="backup">Sicherung speichern</button><label>Daten laden (ersetzt alles)<input type="file" id="restore" accept=".json"></label></div>`;
+}
+function vat(){
+  const inQ=x=>!fq||x.quartal===fq;
+  const part=(kind,label)=>{
+    const l=rows(kind).filter(inQ),b=[...new Set(l.map(x=>x.satz))].sort().map(s=>{const g=l.filter(x=>x.satz===s);return[s,sum(g,'netto'),sum(g,'steuer')]});
+    const t=['Gesamt',sum(l,'netto'),sum(l,'steuer')];t.sum=true;b.push(t);return{html:table(['Steuersatz','Netto',label],b),tax:t[2],l};
+  };
+  const e=part('erloese','Umsatzsteuer'),a=part('ausgaben','Vorsteuer'),z=r2(e.tax-a.tax);
+  return `<div class="card">${z<0?'Erstattung':'Zahllast'} ${esc(fq||'gesamt')}<br><strong style="font-size:22px">${eur(Math.abs(z))}</strong><div class="mut">Umsatzsteuer ${eur(e.tax)} − Vorsteuer ${eur(a.tax)}</div></div><h2>Erlöse</h2>${e.html}<h2>Aufwand</h2>${a.html}<p class="mut">Steuerfreie Kurtaxe: ${eur(sum(e.l,'kurtaxe'))}. Rechnerische Auswertung, keine Steuerberatung.</p>`;
+}
+
+// Verprobungen wie in den Excel-Makros
+function check(kind){
+  const v=k=>$('i-'+k).value.trim();
+  for(const[k,label,,,req]of FIELDS[kind])if(req&&v(k)==='')return'Pflichtfeld leer: '+label;
+  const cent=k=>Math.round(+v(k)*100);
+  if(cent('netto')+cent('steuer')!==cent('brutto'))return'Bruttobetrag entspricht nicht Netto + Steuer.';
+  if(kind==='ausgaben'){
+    if(v('art')==='Wohnungseinrichtung'){
+      if(!v('aktivierung'))return'Bitte Aktivierungsdatum angeben.';
+      if(!v('afa'))return'Bitte Abschreibungsdauer angeben.';
+    }
+    if(v('art')==='Direkte Kosten'&&!v('kostenart'))return'Bitte Kostenart angeben.';
+  }
+  return'';
+}
+
+function openForm(kind,id){
+  editKind=kind;editId=id||null;armed=false;
+  const x=id?data[kind][id]:{datum:today,quartal:quarterOf(today),wohnung:fw||'',satz:kind==='erloese'?'Reduzierter Satz - 7 %':'Voller Satz - 19 %'};
+  $('ft').textContent=(id?'Bearbeiten: ':'Neu: ')+(kind==='ausgaben'?'Ausgabe':'Erlös');
+  $('fields').innerHTML=FIELDS[kind].map(([k,label,type,list,req])=>{
+    const v=x[k]??'';let input;
+    if(type==='select'){
+      let l=list==='quartale'?quarters():list==='saetze'?Object.keys(data.lists.saetze):[...data.lists[list]];
+      if(v&&!l.includes(v))l=[...l,v];
+      input=`<select id="i-${k}">${opts(l,v,'– wählen –')}</select>`;
+    }else input=`<input id="i-${k}" type="${type}" value="${esc(v)}"${type==='number'?' step="0.01" inputmode="decimal"':''}>`;
+    return `<label>${label}${req?' *':''}${input}</label>`;
+  }).join('');
+  $('err').textContent='';$('del').textContent='Löschen';$('del').style.visibility=id?'visible':'hidden';$('dlg').showModal();
+}
+function calc(e){
+  const k=e.target.id.slice(2);
+  if(k==='datum'&&!editId&&$('i-datum').value)$('i-quartal').value=quarterOf($('i-datum').value);
+  const rate=(data.lists.saetze[$('i-satz').value]??0)/100;
+  if(k==='brutto'||(k==='satz'&&$('i-brutto').value!=='')){const b=+$('i-brutto').value,n=r2(b/(1+rate));$('i-netto').value=n;$('i-steuer').value=r2(b-n)}
+  if(k==='netto'){const n=+$('i-netto').value,t=r2(n*rate);$('i-steuer').value=t;$('i-brutto').value=r2(n+t)}
+}
+
+const AUTH='https://login.microsoftonline.com/common/oauth2/v2.0/',SCOPE='Files.ReadWrite offline_access';
+const REDIRECT=location.origin+location.pathname;
+// Anmeldung bei Microsoft (OAuth 2.0 mit PKCE)
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
+const tokens=()=>JSON.parse(localStorage.getItem('fewo-token2')||'null');
+async function login(){
+  const verifier=random(),state=random();
+  sessionStorage.setItem('fewo-pkce',JSON.stringify({verifier,state}));
+  const challenge=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));
+  location.assign(AUTH+'authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',prompt:'select_account',redirect_uri:REDIRECT,scope:SCOPE,state,code_challenge:challenge,code_challenge_method:'S256'}));
+}
+async function requestToken(params){
+  const r=await fetch(AUTH+'token',{method:'POST',body:new URLSearchParams({client_id:CLIENT_ID,scope:SCOPE,...params})});
+  const j=await r.json();
+  if(!r.ok){if(j.error==='invalid_grant')signedOut();throw new Error(j.error)}
+  localStorage.setItem('fewo-token2',JSON.stringify({access:j.access_token,refresh:j.refresh_token,until:Date.now()+(j.expires_in-60)*1000}));
+}
+async function accessToken(){
+  let t=tokens();if(!t){signedOut();throw new Error('login')}
+  if(Date.now()>t.until){await requestToken({grant_type:'refresh_token',refresh_token:t.refresh});t=tokens()}
+  return t.access;
+}
+
+// Datendatei im Hauptverzeichnis von OneDrive
+const ITEM='https://graph.microsoft.com/v1.0/me/drive/root:/Ferienwohnungen-Buchhaltung.json';
+const valid=d=>d&&d.app==='buchhaltung'&&d.lists&&['wohnungen','arten','kostenarten','portale','erloesarten'].every(k=>Array.isArray(d.lists[k]))&&d.lists.saetze&&['ausgaben','erloese'].every(k=>d[k]&&Object.entries(d[k]).every(([id,x])=>/^\w+$/.test(id)&&x&&typeof x==='object'));
+const graph=async(url,opt={})=>fetch(url,{...opt,cache:'no-store',headers:{...opt.headers,Authorization:'Bearer '+await accessToken()}});
+async function load(retry=true){
+  const r=await graph(ITEM);
+  if(r.status===404&&retry){
+    const c=await graph(ITEM+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(emptyData())});
+    if(!c.ok&&c.status!==409)throw new Error('Datei anlegen: HTTP '+c.status);
+    return load(false);
+  }
+  if(!r.ok)throw new Error('Datei lesen: HTTP '+r.status);
+  const meta=await r.json(),f=await fetch(meta['@microsoft.graph.downloadUrl'],{cache:'no-store'});
+  if(!f.ok)throw new Error('Download: HTTP '+f.status);
+  const text=await f.text(),d=JSON.parse(text);
+  if(!valid(d))throw new Error('Dateiformat');
+  data=d;const changed=text!==seen;seen=text;
+  return{d,etag:meta.eTag,changed};
+}
+function change(fn){
+  const job=queue.then(async()=>{
+    for(let i=0;i<3;i++){
+      const{d,etag}=await load(),next=structuredClone(d);fn(next);
+      const r=await graph(ITEM+':/content',{method:'PUT',headers:{'Content-Type':'application/json','If-Match':etag},body:JSON.stringify(next)});
+      if(r.ok){data=next;seen='';render();return}
+      if(r.status!==412&&r.status!==409)throw new Error('HTTP '+r.status);
+    }
+    throw new Error('Konflikt');
+  });
+  queue=job.catch(()=>{});return job;
+}
+function signedOut(){
+  ready=false;localStorage.removeItem('fewo-token2');$('add').hidden=true;$('login').hidden=false;$('logout').hidden=true;
+  $('status').textContent='Bitte mit Microsoft anmelden.';
+}
+function refresh(){
+  if(!tokens())return;
+  queue=queue.then(()=>load()).then(({changed})=>{const first=!ready;ready=true;$('status').textContent='';$('login').hidden=true;$('logout').hidden=false;if(first||changed&&!$('dlg').open)render()})
+    .catch(e=>{if(tokens())$('status').textContent='OneDrive nicht erreichbar ('+e.message+').'});
+}
+function save(name,text){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text]));a.download=name;
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function csv(){
+  const k=kindOf(),F=FIELDS[k];
+  const q=(v,type)=>{if(type==='number')return String(v??'').replace('.',',');let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  save(k+'.csv','\ufeff'+[F.map(f=>f[1]).join(';'),...filtered(k).map(x=>F.map(f=>q(x[f[0]],f[2])).join(';'))].join('\r\n'));
+}
+async function restore(file){
+  try{
+    if(!ready)throw new Error('nicht angemeldet');
+    const d=JSON.parse(await file.text());if(!valid(d))throw new Error('keine Buchhaltungsdatei');
+    const n=Object.keys(d.ausgaben).length,m=Object.keys(d.erloese).length;
+    if(!confirm(`${n} Ausgaben und ${m} Erlöse laden? Die vorhandenen Daten werden ersetzt.`))return;
+    await change(c=>{Object.assign(c,d)});$('status').textContent='Daten geladen.';
+  }catch(e){$('status').textContent='Laden fehlgeschlagen ('+e.message+').'}
+}
+
+$('nav').onclick=e=>{const t=e.target.dataset.tab;if(t){tab=t;shown=100;search='';render()}};
+$('view').addEventListener('change',e=>{
+  const t=e.target;
+  if(t.id==='fq'){fq=t.value;shown=100;render()}
+  if(t.id==='fw'){fw=t.value;shown=100;renderList()}
+  if(t.id==='restore'&&t.files[0]){restore(t.files[0]);t.value=''}
+});
+$('view').addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;shown=100;renderList()}});
+$('view').addEventListener('click',e=>{
+  if(e.target.id==='csv')return csv();
+  if(e.target.id==='backup')return save('buchhaltung-sicherung.json',JSON.stringify(data,null,1));
+  if(e.target.id==='more'){shown+=100;return renderList()}
+  const c=e.target.closest('[data-id]');if(c&&ready)openForm(kindOf(),c.dataset.id);
+});
+$('fields').addEventListener('input',calc);
+$('add').onclick=()=>openForm(kindOf());
+$('cancel').onclick=()=>$('dlg').close();
+$('f').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const problem=check(editKind);$('err').textContent=problem;if(problem)return;
+  const x={};for(const[k,,type]of FIELDS[editKind]){const v=$('i-'+k).value.trim();x[k]=type==='number'&&k!=='afa'?+v||0:v}
+  if(x.art==='Wohnungseinrichtung')x.kostenart='';
+  const id=editId||editKind[0]+Date.now().toString(36)+Math.random().toString(36).slice(2,6),kind=editKind;
+  $('save').disabled=true;
+  try{await change(d=>{d[kind][id]=x});$('dlg').close()}catch(err){$('err').textContent='Speichern fehlgeschlagen ('+err.message+').'}
+  $('save').disabled=false;
+});
+$('del').onclick=async()=>{
+  if(!armed){armed=true;$('del').textContent='Wirklich löschen?';return}
+  const id=editId,kind=editKind;
+  try{await change(d=>{delete d[kind][id]});$('dlg').close()}catch(e){$('err').textContent='Löschen fehlgeschlagen.'}
+};
+(async()=>{
+  render();
+  $('login').onclick=login;
+  $('logout').onclick=()=>{localStorage.removeItem('fewo-token2');location.reload()};
+  const p=new URLSearchParams(location.search);
+  if(p.has('code')||p.has('error')){
+    const s=JSON.parse(sessionStorage.getItem('fewo-pkce')||'null');sessionStorage.removeItem('fewo-pkce');
+    history.replaceState(null,'',REDIRECT);
+    if(p.has('code')&&s&&p.get('state')===s.state){
+      try{await requestToken({grant_type:'authorization_code',code:p.get('code'),redirect_uri:REDIRECT,code_verifier:s.verifier})}catch(e){}
+    }
+  }
+  if(!tokens()){signedOut();return}
+  $('status').textContent='Lade Daten …';$('logout').hidden=false;refresh();
+  addEventListener('focus',refresh);setInterval(()=>{if(!document.hidden)refresh()},30000);
+})();
+</script>
+</body>
+</html>
