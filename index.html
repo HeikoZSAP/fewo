@@ -64,7 +64,7 @@ const now=new Date(),today=iso(Date.UTC(now.getFullYear(),now.getMonth(),now.get
 let db=null,list=[],units=['Wohnung 1','Wohnung 2'],tab='Kalender',month=today.slice(0,7),year=+today.slice(0,4),editId=null,armed=false;
 
 // ===== HIER die Anwendungs-ID (Client-ID) aus der Microsoft-App-Registrierung eintragen =====
-const CLIENT_ID='7193b652-82e4-4012-8c30-6f7f6548c791';
+const CLIENT_ID='HIER-CLIENT-ID-EINTRAGEN';
 
 const AUTH='https://login.microsoftonline.com/common/oauth2/v2.0/',SCOPE='Files.ReadWrite.AppFolder offline_access';
 const ITEM='https://graph.microsoft.com/v1.0/me/drive/special/approot:/ferienwohnungen-daten.json';
@@ -84,7 +84,7 @@ async function login(){
   const verifier=random(),state=random();
   sessionStorage.setItem('fewo-pkce',JSON.stringify({verifier,state}));
   const challenge=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));
-  location.assign(AUTH+'authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',redirect_uri:REDIRECT,scope:SCOPE,state,code_challenge:challenge,code_challenge_method:'S256'}));
+  location.assign(AUTH+'authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',prompt:'select_account',redirect_uri:REDIRECT,scope:SCOPE,state,code_challenge:challenge,code_challenge_method:'S256'}));
 }
 async function requestToken(params){
   const r=await fetch(AUTH+'token',{method:'POST',body:new URLSearchParams({client_id:CLIENT_ID,scope:SCOPE,...params})});
@@ -104,14 +104,21 @@ function signedOut(){
 
 // Datendatei in OneDrive (Apps/<Name der App>/)
 const graph=async(url,opt={})=>fetch(url,{...opt,cache:'no-store',headers:{...opt.headers,Authorization:'Bearer '+await accessToken()}});
-async function load(){
+async function fail404(step,r){
+  let code='';try{code=(await r.json()).error.code}catch(e){}
+  throw new Error(step+': HTTP '+r.status+(code?' '+code:''));
+}
+async function load(retry=true){
   const r=await graph(ITEM);
-  if(r.status===404){
+  if(r.status===404&&retry){
+    // App-Ordner zuerst anlegen lassen (geschieht beim ersten Zugriff)
+    const root=await graph('https://graph.microsoft.com/v1.0/me/drive/special/approot');
+    if(!root.ok)await fail404('App-Ordner',root);
     const c=await graph(ITEM+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',headers:{'Content-Type':'application/json'},body:'{}'});
-    if(!c.ok&&c.status!==409)throw new Error('HTTP '+c.status);
-    return load();
+    if(!c.ok&&c.status!==409)await fail404('Datei anlegen',c);
+    return load(false);
   }
-  if(!r.ok)throw new Error('HTTP '+r.status);
+  if(!r.ok)await fail404('Datei lesen',r);
   const meta=await r.json();
   const f=await fetch(meta['@microsoft.graph.downloadUrl'],{cache:'no-store'});
   if(!f.ok)throw new Error('HTTP '+f.status);
@@ -160,7 +167,7 @@ async function start(){
     }
   }
   if(!tokens()){signedOut();return}
-  $('status').textContent='Lade Buchungen …';refresh();
+  $('status').textContent='Lade Buchungen …';$('logout').hidden=false;refresh();
   addEventListener('focus',refresh);setInterval(()=>{if(!document.hidden)refresh()},30000);
 }
 function save(filename,data){
