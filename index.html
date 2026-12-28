@@ -66,8 +66,8 @@ let db=null,list=[],units=['Wohnung 1','Wohnung 2'],tab='Kalender',month=today.s
 // ===== HIER die Anwendungs-ID (Client-ID) aus der Microsoft-App-Registrierung eintragen =====
 const CLIENT_ID='7193b652-82e4-4012-8c30-6f7f6548c791';
 
-const AUTH='https://login.microsoftonline.com/common/oauth2/v2.0/',SCOPE='Files.ReadWrite.AppFolder offline_access';
-const ITEM='https://graph.microsoft.com/v1.0/me/drive/special/approot:/ferienwohnungen-daten.json';
+const AUTH='https://login.microsoftonline.com/common/oauth2/v2.0/',SCOPE='Files.ReadWrite offline_access';
+const ITEM='https://graph.microsoft.com/v1.0/me/drive/root:/Ferienwohnungen-Buchungen.json';
 const REDIRECT=location.origin+location.pathname.replace(/index\.html$/,'');
 let cache={},seen='',ready=false,queue=Promise.resolve();
 const subs=[];
@@ -79,7 +79,7 @@ const valid=d=>d&&typeof d==='object'&&!Array.isArray(d)&&Object.entries(d).ever
 // Anmeldung bei Microsoft (OAuth 2.0 mit PKCE)
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const random=()=>b64(crypto.getRandomValues(new Uint8Array(32)));
-const tokens=()=>JSON.parse(localStorage.getItem('fewo-token')||'null');
+const tokens=()=>JSON.parse(localStorage.getItem('fewo-token2')||'null');
 async function login(){
   const verifier=random(),state=random();
   sessionStorage.setItem('fewo-pkce',JSON.stringify({verifier,state}));
@@ -90,7 +90,7 @@ async function requestToken(params){
   const r=await fetch(AUTH+'token',{method:'POST',body:new URLSearchParams({client_id:CLIENT_ID,scope:SCOPE,...params})});
   const j=await r.json();
   if(!r.ok){if(j.error==='invalid_grant')signedOut();throw new Error(j.error)}
-  localStorage.setItem('fewo-token',JSON.stringify({access:j.access_token,refresh:j.refresh_token,until:Date.now()+(j.expires_in-60)*1000}));
+  localStorage.setItem('fewo-token2',JSON.stringify({access:j.access_token,refresh:j.refresh_token,until:Date.now()+(j.expires_in-60)*1000}));
 }
 async function accessToken(){
   let t=tokens();if(!t){signedOut();throw new Error('login')}
@@ -98,11 +98,11 @@ async function accessToken(){
   return t.access;
 }
 function signedOut(){
-  ready=false;localStorage.removeItem('fewo-token');$('add').disabled=true;$('login').hidden=false;$('logout').hidden=true;
+  ready=false;localStorage.removeItem('fewo-token2');$('add').disabled=true;$('login').hidden=false;$('logout').hidden=true;
   $('status').textContent='Bitte mit Microsoft anmelden.';
 }
 
-// Datendatei in OneDrive (Apps/<Name der App>/)
+// Datendatei im Hauptverzeichnis von OneDrive
 const graph=async(url,opt={})=>fetch(url,{...opt,cache:'no-store',headers:{...opt.headers,Authorization:'Bearer '+await accessToken()}});
 async function fail404(step,r){
   let code='';try{code=(await r.json()).error.code}catch(e){}
@@ -111,9 +111,6 @@ async function fail404(step,r){
 async function load(retry=true){
   const r=await graph(ITEM);
   if(r.status===404&&retry){
-    // App-Ordner zuerst anlegen lassen (geschieht beim ersten Zugriff)
-    const root=await graph('https://graph.microsoft.com/v1.0/me/drive/special/approot');
-    if(!root.ok)await fail404('App-Ordner',root);
     const c=await graph(ITEM+':/content?@microsoft.graph.conflictBehavior=fail',{method:'PUT',headers:{'Content-Type':'application/json'},body:'{}'});
     if(!c.ok&&c.status!==409)await fail404('Datei anlegen',c);
     return load(false);
@@ -157,7 +154,7 @@ function refresh(){
 async function start(){
   if(CLIENT_ID.startsWith('HIER')){$('status').textContent='Es fehlt noch die Client-ID in der index.html.';return}
   $('login').onclick=login;
-  $('logout').onclick=()=>{localStorage.removeItem('fewo-token');location.reload()};
+  $('logout').onclick=()=>{localStorage.removeItem('fewo-token2');location.reload()};
   const p=new URLSearchParams(location.search);
   if(p.has('code')||p.has('error')){
     const s=JSON.parse(sessionStorage.getItem('fewo-pkce')||'null');sessionStorage.removeItem('fewo-pkce');
