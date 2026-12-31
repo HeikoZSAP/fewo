@@ -33,7 +33,7 @@ label input,label select,label textarea{display:block;width:100%;color:var(--ink
 #add{position:fixed;right:16px;bottom:16px;border-radius:30px;padding:13px 20px;box-shadow:0 4px 14px #0005}
 .f{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.f>*{flex:1;min-width:110px}
 .scroll{overflow-x:auto}.scroll td,.scroll th{white-space:nowrap}tr.sum td{font-weight:700}
-nav button{font-size:13px}
+nav{flex-wrap:wrap}nav button{font-size:13px;flex:1 0 30%}
 </style>
 </head>
 <body>
@@ -76,7 +76,8 @@ const opts=(list,sel,all)=>(all!=null?`<option value="">${esc(all)}</option>`:''
 const off=x=>Math.abs((+x.netto||0)+(+x.steuer||0)-(+x.brutto||0))>0.02;
 const filtered=k=>rows(k).filter(x=>(!fq||x.quartal===fq)&&(!fw||x.wohnung===fw)&&(!search||Object.values(x).join(' ').toLowerCase().includes(search.toLowerCase())));
 
-const TABS=['Übersicht','Ausgaben','Erlöse','Einrichtung','Umsatzsteuer'];
+const TABS=['Übersicht','Ausgaben','Erlöse','Einrichtung','GWG','Umsatzsteuer'];
+const SPECIAL={Einrichtung:['Wohnungseinrichtung','wohnungseinrichtung'],GWG:['Geringwertige Wirtschaftsgüter','gwg']};
 const kindOf=()=>tab==='Ausgaben'?'ausgaben':tab==='Erlöse'?'erloese':null;
 function render(){
   $('nav').innerHTML=TABS.map(t=>`<button data-tab="${t}" aria-pressed="${t===tab}">${t}</button>`).join('');
@@ -85,7 +86,7 @@ function render(){
   if(k){
     $('view').innerHTML=`<div class="f">${q}<select id="fw" aria-label="Wohnung">${opts(data.lists.wohnungen,fw,'Alle Wohnungen')}</select><input id="search" placeholder="Suchen" value="${esc(search)}"></div><div id="list"></div><div class="bar"><button id="csv">CSV exportieren</button></div>`;
     renderList();
-  }else if(tab==='Einrichtung')$('view').innerHTML=`<div class="f">${q}<select id="fw" aria-label="Wohnung">${opts(data.lists.wohnungen,fw,'Alle Wohnungen')}</select></div>`+furniture();
+  }else if(SPECIAL[tab])$('view').innerHTML=`<div class="f">${q}<select id="fw" aria-label="Wohnung">${opts(data.lists.wohnungen,fw,'Alle Wohnungen')}</select></div>`+furniture();
   else if(tab==='Umsatzsteuer')$('view').innerHTML=`<div class="f">${q}</div>`+vat();
   else $('view').innerHTML=`<div class="f">${q}</div>`+overview();
 }
@@ -110,10 +111,10 @@ function overview(){
   return `<h2>Einnahmen und Ausgaben (netto)</h2>${table(head,t1)}<h2>Anschaffungen (nicht im Gewinn)</h2>${table(head,t2)}<p class="mut">Abschreibungen werden nicht berechnet.</p><h2>Direkte Kosten nach Kostenart</h2>${table(['Kostenart',...qs,'Gesamt'],t3)}
   <h2>Datensicherung</h2><div class="card"><button id="backup">Sicherung speichern</button><label>Daten laden (ersetzt alles)<input type="file" id="restore" accept=".json"></label></div>`;
 }
-const furnitureRows=()=>rows('ausgaben').filter(x=>(x.art||'').trim()==='Wohnungseinrichtung'&&(!fq||x.quartal===fq)&&(!fw||x.wohnung===fw)).sort((a,b)=>(a.datum||'').localeCompare(b.datum||''));
-const COLS=['datum','lieferant','nr','leistung','wohnung','brutto','netto','satz','steuer','aktivierung','afa'];
+const furnitureRows=()=>rows('ausgaben').filter(x=>(x.art||'').trim()===SPECIAL[tab][0]&&(!fq||x.quartal===fq)&&(!fw||x.wohnung===fw)).sort((a,b)=>(a.datum||'').localeCompare(b.datum||''));
 function furniture(){
   const l=furnitureRows(),money=['brutto','netto','steuer'];
+  const COLS=['datum','lieferant','nr','leistung','wohnung','brutto','netto','satz','steuer',...(tab==='Einrichtung'?['aktivierung','afa']:[])];
   const F=COLS.map(k=>FIELDS.ausgaben.find(f=>f[0]===k));
   const cell=(x,k)=>money.includes(k)?eur(+x[k]||0):k==='datum'||k==='aktivierung'?(x[k]?deDate(x[k]):'<span class="warn">fehlt</span>'):esc(x[k]);
   return `<p><strong>${l.length} Rechnungen</strong> · Brutto ${eur(sum(l,'brutto'))} · Netto ${eur(sum(l,'netto'))} · Steuer ${eur(sum(l,'steuer'))}</p>
@@ -241,7 +242,7 @@ function save(name,text){
 function csv(){
   const k=kindOf()||'ausgaben',F=FIELDS[k],list=kindOf()?filtered(k):furnitureRows();
   const q=(v,type)=>{if(type==='number')return String(v??'').replace('.',',');let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
-  save((kindOf()?k:'wohnungseinrichtung')+'.csv','\ufeff'+[F.map(f=>f[1]).join(';'),...list.map(x=>F.map(f=>q(x[f[0]],f[2])).join(';'))].join('\r\n'));
+  save((kindOf()?k:SPECIAL[tab][1])+'.csv','\ufeff'+[F.map(f=>f[1]).join(';'),...list.map(x=>F.map(f=>q(x[f[0]],f[2])).join(';'))].join('\r\n'));
 }
 async function restore(file){
   try{
