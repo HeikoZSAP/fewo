@@ -76,7 +76,7 @@ const opts=(list,sel,all)=>(all!=null?`<option value="">${esc(all)}</option>`:''
 const off=x=>Math.abs((+x.netto||0)+(+x.steuer||0)-(+x.brutto||0))>0.02;
 const filtered=k=>rows(k).filter(x=>(!fq||x.quartal===fq)&&(!fw||x.wohnung===fw)&&(!search||Object.values(x).join(' ').toLowerCase().includes(search.toLowerCase())));
 
-const TABS=['Übersicht','Ausgaben','Erlöse','Umsatzsteuer'];
+const TABS=['Übersicht','Ausgaben','Erlöse','Einrichtung','Umsatzsteuer'];
 const kindOf=()=>tab==='Ausgaben'?'ausgaben':tab==='Erlöse'?'erloese':null;
 function render(){
   $('nav').innerHTML=TABS.map(t=>`<button data-tab="${t}" aria-pressed="${t===tab}">${t}</button>`).join('');
@@ -85,7 +85,8 @@ function render(){
   if(k){
     $('view').innerHTML=`<div class="f">${q}<select id="fw" aria-label="Wohnung">${opts(data.lists.wohnungen,fw,'Alle Wohnungen')}</select><input id="search" placeholder="Suchen" value="${esc(search)}"></div><div id="list"></div><div class="bar"><button id="csv">CSV exportieren</button></div>`;
     renderList();
-  }else if(tab==='Umsatzsteuer')$('view').innerHTML=`<div class="f">${q}</div>`+vat();
+  }else if(tab==='Einrichtung')$('view').innerHTML=`<div class="f">${q}<select id="fw" aria-label="Wohnung">${opts(data.lists.wohnungen,fw,'Alle Wohnungen')}</select></div>`+furniture();
+  else if(tab==='Umsatzsteuer')$('view').innerHTML=`<div class="f">${q}</div>`+vat();
   else $('view').innerHTML=`<div class="f">${q}</div>`+overview();
 }
 function renderList(){
@@ -108,6 +109,17 @@ function overview(){
   const head=['','Gesamt',...W];
   return `<h2>Einnahmen und Ausgaben (netto)</h2>${table(head,t1)}<h2>Anschaffungen (nicht im Gewinn)</h2>${table(head,t2)}<p class="mut">Abschreibungen werden nicht berechnet.</p><h2>Direkte Kosten nach Kostenart</h2>${table(['Kostenart',...qs,'Gesamt'],t3)}
   <h2>Datensicherung</h2><div class="card"><button id="backup">Sicherung speichern</button><label>Daten laden (ersetzt alles)<input type="file" id="restore" accept=".json"></label></div>`;
+}
+const furnitureRows=()=>rows('ausgaben').filter(x=>(x.art||'').trim()==='Wohnungseinrichtung'&&(!fq||x.quartal===fq)&&(!fw||x.wohnung===fw)).sort((a,b)=>(a.datum||'').localeCompare(b.datum||''));
+const COLS=['datum','lieferant','nr','leistung','wohnung','brutto','netto','satz','steuer','aktivierung','afa'];
+function furniture(){
+  const l=furnitureRows(),money=['brutto','netto','steuer'];
+  const F=COLS.map(k=>FIELDS.ausgaben.find(f=>f[0]===k));
+  const cell=(x,k)=>money.includes(k)?eur(+x[k]||0):k==='datum'||k==='aktivierung'?(x[k]?deDate(x[k]):'<span class="warn">fehlt</span>'):esc(x[k]);
+  return `<p><strong>${l.length} Rechnungen</strong> · Brutto ${eur(sum(l,'brutto'))} · Netto ${eur(sum(l,'netto'))} · Steuer ${eur(sum(l,'steuer'))}</p>
+  <div class="scroll"><table><tr>${F.map(f=>`<th>${esc(f[1])}</th>`).join('')}</tr>${l.map(x=>`<tr data-id="${esc(x.id)}" style="cursor:pointer">${COLS.map(k=>`<td>${cell(x,k)}</td>`).join('')}</tr>`).join('')}
+  <tr class="sum">${COLS.map((k,i)=>`<td>${money.includes(k)?eur(sum(l,k)):i?'':'Summe'}</td>`).join('')}</tr></table></div>
+  <p class="mut">Zum Bearbeiten eine Zeile antippen. Für weitere Spalten seitlich wischen.</p><div class="bar"><button id="csv">CSV exportieren</button></div>`;
 }
 function vat(){
   const inQ=x=>!fq||x.quartal===fq;
@@ -227,9 +239,9 @@ function save(name,text){
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 function csv(){
-  const k=kindOf(),F=FIELDS[k];
+  const k=kindOf()||'ausgaben',F=FIELDS[k],list=kindOf()?filtered(k):furnitureRows();
   const q=(v,type)=>{if(type==='number')return String(v??'').replace('.',',');let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
-  save(k+'.csv','\ufeff'+[F.map(f=>f[1]).join(';'),...filtered(k).map(x=>F.map(f=>q(x[f[0]],f[2])).join(';'))].join('\r\n'));
+  save((kindOf()?k:'wohnungseinrichtung')+'.csv','\ufeff'+[F.map(f=>f[1]).join(';'),...list.map(x=>F.map(f=>q(x[f[0]],f[2])).join(';'))].join('\r\n'));
 }
 async function restore(file){
   try{
@@ -245,7 +257,7 @@ $('nav').onclick=e=>{const t=e.target.dataset.tab;if(t){tab=t;shown=100;search='
 $('view').addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='fq'){fq=t.value;shown=100;render()}
-  if(t.id==='fw'){fw=t.value;shown=100;renderList()}
+  if(t.id==='fw'){fw=t.value;shown=100;kindOf()?renderList():render()}
   if(t.id==='restore'&&t.files[0]){restore(t.files[0]);t.value=''}
 });
 $('view').addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;shown=100;renderList()}});
@@ -253,7 +265,7 @@ $('view').addEventListener('click',e=>{
   if(e.target.id==='csv')return csv();
   if(e.target.id==='backup')return save('buchhaltung-sicherung.json',JSON.stringify(data,null,1));
   if(e.target.id==='more'){shown+=100;return renderList()}
-  const c=e.target.closest('[data-id]');if(c&&ready)openForm(kindOf(),c.dataset.id);
+  const c=e.target.closest('[data-id]');if(c&&ready)openForm(kindOf()||'ausgaben',c.dataset.id);
 });
 $('fields').addEventListener('input',calc);
 $('add').onclick=()=>openForm(kindOf());
