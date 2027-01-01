@@ -79,6 +79,18 @@ dialog>form>.bar{position:sticky;bottom:-16px;background:var(--card);margin:8px 
 .f>.chip input{width:18px;height:18px;min-height:0;margin:0;box-shadow:none;accent-color:var(--emph)}
 .f>.chip:has(input:checked){background:var(--sel);border-color:var(--a)}
 </style>
+<style>
+#cfbox summary{cursor:pointer;font-weight:700;color:var(--a);min-height:28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:0 10px;align-items:end}.grid input,.grid select{min-width:0}
+</style>
+<style>
+:root{--s0:#2a78d6;--s1:#eb6834}@media (prefers-color-scheme:dark){:root{--s0:#3987e5;--s1:#d95926}}
+.plot .s0{background:var(--s0)}.plot .s1{background:var(--s1)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:8px;color:var(--mut)}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.cg{margin-bottom:10px}.cl{font-size:13px;margin-bottom:2px}
+.cr{display:flex;align-items:center;gap:8px;margin-bottom:2px}.ct{flex:1}.ct i{display:block;height:12px;border-radius:0 4px 4px 0;min-width:1px}
+.cr span{width:92px;text-align:right;font-size:12px;font-variant-numeric:tabular-nums;color:var(--mut)}
+</style>
 </head>
 <body>
 <main>
@@ -112,13 +124,46 @@ const FIELDS={
  ausgaben:[['datum','Rechnungsdatum','date','',1],['quartal','Quartal','select','quartale',1],['wohnung','Wohnung','select','wohnungen',1],['lieferant','Lieferant','text','',1],['nr','Rechnungs-Nr.','text','',1],['leistung','Lieferung und Leistung','text','',1],['art','Art der Aufwendung','select','arten',1],['kostenart','Kostenart','select','kostenarten'],['brutto','Brutto €','number','',1],['satz','Steuersatz','select','saetze',1],['netto','Netto €','number','',1],['steuer','Steuerbetrag €','number','',1],['aktivierung','Aktivierung','date'],['afa','Abschreibungsdauer (Jahre)','number']],
  erloese:[['datum','Datum','date','',1],['quartal','Quartal','select','quartale',1],['wohnung','Wohnung','select','wohnungen',1],['erloesart','Art des Erlöses','select','erloesarten'],['kunde','Kunde','text','',1],['portal','Portal','select','portale'],['von','Zeitraum ab','date'],['bis','Zeitraum bis','date'],['brutto','Brutto €','number','',1],['satz','Steuersatz','select','saetze',1],['netto','Netto €','number','',1],['steuer','Steuerbetrag €','number','',1],['kurtaxe','Steuerfreie Kurtaxe €','number']]};
 
-let data=emptyData(),tab='Übersicht',fq='',fw='',fk=[],search='',shown=100,editKind='',editId=null,armed=false,ready=false,seen='',queue=Promise.resolve();
+let data=emptyData(),tab='Übersicht',fq='',fw='',fk=[],colf={ausgaben:{},erloese:{}},cf=colf.ausgaben,cfOpen=false,search='',shown=100,editKind='',editId=null,armed=false,ready=false,seen='',queue=Promise.resolve();
 const rows=k=>Object.entries(data[k]).map(([id,x])=>({...x,id}));
 const quarters=()=>{const y=now.getFullYear();return[...new Set([...rows('ausgaben'),...rows('erloese')].map(x=>x.quartal).concat([y,y+1].flatMap(j=>ROM.map(r=>j+' - '+r+'.'))).filter(Boolean))].sort((a,b)=>qKey(a).localeCompare(qKey(b)))};
 const usedQuarters=()=>[...new Set([...rows('ausgaben'),...rows('erloese')].map(x=>x.quartal))].filter(Boolean).sort((a,b)=>qKey(a).localeCompare(qKey(b)));
 const opts=(list,sel,all)=>(all!=null?`<option value="">${esc(all)}</option>`:'')+list.map(o=>`<option${o===sel?' selected':''}>${esc(o)}</option>`).join('');
 const off=x=>Math.abs((+x.netto||0)+(+x.steuer||0)-(+x.brutto||0))>0.02;
-const filtered=k=>rows(k).filter(x=>(!fq||x.quartal===fq)&&(!fw||x.wohnung===fw)&&(!search||Object.values(x).join(' ').toLowerCase().includes(search.toLowerCase())));
+const filtered=k=>rows(k).filter(x=>matches(k,x)&&(!fq||x.quartal===fq)&&(!fw||x.wohnung===fw)&&(!search||Object.values(x).join(' ').toLowerCase().includes(search.toLowerCase())));
+
+// Spaltenfilter der Ausgaben- und Erlösliste (Quartal und Wohnung stehen oben)
+const COLF=k=>FIELDS[k].filter(f=>f[0]!=='quartal'&&f[0]!=='wohnung');
+function matches(kind,x){
+  const cf=colf[kind];
+  return COLF(kind).every(([k,,type])=>{
+    const v=x[k]??'';
+    if(type==='date'||type==='number'){
+      const a=cf[k+'_von']??'',b=cf[k+'_bis']??'';
+      if(a===''&&b==='')return true;
+      if(v==='')return false;
+      const c=type==='number'?+v:v,n=s=>type==='number'?+s:s;
+      return(a===''||c>=n(a))&&(b===''||c<=n(b));
+    }
+    const f=cf[k]??'';
+    return f===''||(type==='select'?String(v).trim()===f:String(v).toLowerCase().includes(f.toLowerCase()));
+  });
+}
+const activeFilters=()=>new Set(Object.keys(cf).filter(k=>cf[k]!=='').map(k=>k.replace(/_(von|bis)$/,''))).size;
+const filterTitle=()=>'Spaltenfilter'+(activeFilters()?` (${activeFilters()} aktiv)`:'');
+function filterPanel(kind){
+  cf=colf[kind];
+  const input=(id,type,label)=>`<label>${esc(label)}<input data-cf="${id}" type="${type}" value="${esc(cf[id]??'')}"${type==='number'?' step="any" inputmode="decimal"':''}></label>`;
+  const body=COLF(kind).map(([k,label,type,list])=>{
+    if(type==='date'||type==='number')return input(k+'_von',type,label+' von')+input(k+'_bis',type,label+' bis');
+    if(type==='select'){
+      const values=[...new Set(rows(kind).map(x=>String(x[k]??'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'de'));
+      return `<label>${esc(label)}<select data-cf="${k}">${opts(values,cf[k]??'','Alle')}</select></label>`;
+    }
+    return input(k,'text',label+' enthält');
+  }).join('');
+  return `<details id="cfbox" class="card"${cfOpen?' open':''}><summary id="cfsum">${filterTitle()}</summary><div class="grid">${body}</div><p><button id="cfreset">Filter zurücksetzen</button></p></details>`;
+}
 
 const TABS=['Übersicht','Ausgaben','Erlöse','Einrichtung','GWG','Umsatzsteuer'];
 const SPECIAL={Einrichtung:['Wohnungseinrichtung','wohnungseinrichtung'],GWG:['Geringwertige Wirtschaftsgüter','gwg']};
@@ -128,7 +173,7 @@ function render(){
   const k=kindOf();$('add').hidden=!k||!ready;$('add').textContent=k==='ausgaben'?'+ Ausgabe':'+ Erlös';
   const q=`<select id="fq" aria-label="Quartal">${opts(usedQuarters(),fq,'Alle Quartale')}</select>`;
   if(k){
-    $('view').innerHTML=`<div class="f">${q}<select id="fw" aria-label="Wohnung">${opts(data.lists.wohnungen,fw,'Alle Wohnungen')}</select><input id="search" placeholder="Suchen" value="${esc(search)}"></div><div id="list"></div><div class="bar"><button id="csv">CSV exportieren</button></div>`;
+    $('view').innerHTML=`<div class="f">${q}<select id="fw" aria-label="Wohnung">${opts(data.lists.wohnungen,fw,'Alle Wohnungen')}</select><input id="search" placeholder="Suchen" value="${esc(search)}"></div>${filterPanel(k)}<div id="list"></div><div class="bar"><button id="csv">CSV exportieren</button></div>`;
     renderList();
   }else if(SPECIAL[tab])$('view').innerHTML=`<div class="f">${q}<select id="fw" aria-label="Wohnung">${opts(data.lists.wohnungen,fw,'Alle Wohnungen')}</select></div>`+furniture();
   else if(tab==='Umsatzsteuer')$('view').innerHTML=`<div class="f">${q}</div>`+vat();
@@ -139,6 +184,13 @@ function renderList(){
   $('list').innerHTML=`<p><strong>${l.length} Einträge</strong> · Brutto ${eur(sum(l,'brutto'))} · Netto ${eur(sum(l,'netto'))}</p>`+l.slice(0,shown).map(x=>`<div class="card" role="button" tabindex="0" data-id="${esc(x.id)}"><div class="bar" style="margin:0"><strong>${esc(k==='ausgaben'?x.lieferant:x.kunde)}</strong><span>${eur(+x.brutto||0)}</span></div><div class="mut">${deDate(x.datum)} · ${esc(x.wohnung)} · ${esc(k==='ausgaben'?x.leistung:x.erloesart+' · '+x.portal)}</div>${off(x)?'<div class="warn">⚠ Netto + Steuer ≠ Brutto</div>':''}${x.datum?'':'<div class="warn">⚠ Datum fehlt</div>'}</div>`).join('')+(l.length>shown?'<p><button id="more">Mehr anzeigen</button></p>':'');
 }
 const table=(head,body)=>`<div class="scroll"><table><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr>${body.map(r=>`<tr class="${r.sum?'sum':''}"><td>${esc(r[0])}</td>${r.slice(1).map(v=>`<td>${eur(v)}</td>`).join('')}</tr>`).join('')}</table></div>`;
+// Balkendiagramme: groups = [[Beschriftung, [Werte je Reihe]]]
+function bars(groups,series){
+  const max=Math.max(1,...groups.flatMap(g=>g[1].map(Math.abs)));
+  const legend=series.length>1?`<div class="legend">${series.map((s,i)=>`<span><i class="s${i}"></i>${esc(s)}</span>`).join('')}</div>`:'';
+  return `<div class="card plot">${legend}${groups.map(([label,vals])=>`<div class="cg"><div class="cl">${esc(label)}</div>${vals.map((v,i)=>`<div class="cr" title="${esc(label+' · '+series[i]+': '+eur(v))}"><div class="ct"><i class="s${i}" style="width:${Math.abs(v)/max*100}%"></i></div><span>${eur(v)}</span></div>`).join('')}</div>`).join('')||'<p class="mut">Keine Daten.</p>'}</div>`;
+}
+
 function overview(){
   const inQ=x=>!fq||x.quartal===fq,A=rows('ausgaben').filter(inQ),E=rows('erloese').filter(inQ);
   const W=data.lists.wohnungen,cols=[null,...W];
@@ -152,7 +204,12 @@ function overview(){
   const byKind=(k,q)=>sum(D.filter(x=>(k==null||(x.kostenart||'ohne Kostenart')===k)&&(!q||x.quartal===q)),'netto');
   const t3=kinds.map(k=>[k,...qs.map(q=>byKind(k,q)),byKind(k)]);const total=['Gesamt',...qs.map(q=>byKind(null,q)),byKind(null)];total.sum=true;t3.push(total);
   const head=['','Gesamt',...W];
-  return `<h2>Einnahmen und Ausgaben (netto)</h2>${table(head,t1)}<h2>Anschaffungen (nicht im Gewinn)</h2>${table(head,t2)}<p class="mut">Abschreibungen werden nicht berechnet.</p><h2>Direkte Kosten nach Kostenart</h2><div class="f">${W.map((w,i)=>`<label class="chip"><input type="checkbox" id="fk${i}" data-fk="${esc(w)}"${fk.includes(w)?' checked':''}>${esc(w)}</label>`).join('')}</div><p><strong>Summe ${esc(fk.length?fk.join(' + '):'aller Wohnungen')}: ${eur(byKind(null))}</strong></p>${table(['Kostenart',...qs,'Gesamt'],t3)}
+  const pair=(e,a)=>[sum(e,'netto'),sum(a.filter(x=>x.art==='Direkte Kosten'||x.art==='Geringwertige Wirtschaftsgüter'),'netto')];
+  const series=['Einnahmen','Kosten (direkt + GWG)'];
+  const c1=bars((fq?[fq]:usedQuarters()).map(q=>[q,pair(E.filter(x=>x.quartal===q),A.filter(x=>x.quartal===q))]),series);
+  const c2=bars(W.map(w=>[w,pair(E.filter(x=>x.wohnung===w),A.filter(x=>x.wohnung===w))]),series);
+  const c3=bars(kinds.map(k=>[k,[byKind(k)]]).sort((a,b)=>b[1][0]-a[1][0]),['Direkte Kosten']).replaceAll('class="s0"','class="s1"');
+  return `<h2>Einnahmen und Ausgaben (netto)</h2>${table(head,t1)}<h2>Einnahmen und Kosten je Quartal</h2>${c1}<h2>Einnahmen und Kosten je Wohnung</h2>${c2}<h2>Anschaffungen (nicht im Gewinn)</h2>${table(head,t2)}<p class="mut">Abschreibungen werden nicht berechnet.</p><h2>Direkte Kosten nach Kostenart</h2><div class="f">${W.map((w,i)=>`<label class="chip"><input type="checkbox" id="fk${i}" data-fk="${esc(w)}"${fk.includes(w)?' checked':''}>${esc(w)}</label>`).join('')}</div><p><strong>Summe ${esc(fk.length?fk.join(' + '):'aller Wohnungen')}: ${eur(byKind(null))}</strong></p>${c3}${table(['Kostenart',...qs,'Gesamt'],t3)}
   <h2>Datensicherung</h2><div class="card"><button id="backup">Sicherung speichern</button><label>Daten laden (ersetzt alles)<input type="file" id="restore" accept=".json"></label></div>`;
 }
 const furnitureRows=()=>rows('ausgaben').filter(x=>(x.art||'').trim()===SPECIAL[tab][0]&&(!fq||x.quartal===fq)&&(!fw||x.wohnung===fw)).sort((a,b)=>(a.datum||'').localeCompare(b.datum||''));
@@ -306,9 +363,14 @@ $('view').addEventListener('change',e=>{
   if(t.id==='fw'){fw=t.value;shown=100;kindOf()?renderList():render()}
   if(t.id==='restore'&&t.files[0]){restore(t.files[0]);t.value=''}
 });
+function colInput(e){const k=e.target.dataset.cf;if(k){cf[k]=e.target.value;shown=100;$('cfsum').textContent=filterTitle();renderList()}}
+$('view').addEventListener('input',colInput);
+$('view').addEventListener('change',colInput);
+$('view').addEventListener('toggle',e=>{if(e.target.id==='cfbox')cfOpen=e.target.open},true);
 $('view').addEventListener('input',e=>{if(e.target.id==='search'){search=e.target.value;shown=100;renderList()}});
 $('view').addEventListener('click',e=>{
   if(e.target.id==='csv')return csv();
+  if(e.target.id==='cfreset'){colf[kindOf()]={};return render()}
   if(e.target.id==='backup')return save('buchhaltung-sicherung.json',JSON.stringify(data,null,1));
   if(e.target.id==='more'){shown+=100;return renderList()}
   const c=e.target.closest('[data-id]');if(c&&ready)openForm(kindOf()||'ausgaben',c.dataset.id);
