@@ -31,11 +31,12 @@ dialog::backdrop{background:#0008}label{display:block;font-size:13px;color:var(-
 label input,label select,label textarea{display:block;width:100%;color:var(--ink);font-size:16px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #add{position:fixed;right:16px;bottom:16px;border-radius:30px;padding:13px 20px;box-shadow:0 4px 14px #0005}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}header img{width:96px;height:auto;flex:none}
 </style>
 </head>
 <body>
 <main>
-<h1>Meine Ferienwohnungen</h1>
+<header><h1>Meine Ferienwohnungen</h1><img src="logo.png" alt="Logo" onerror="this.remove()"></header>
 <div class="bar"><button id="login" class="pri" hidden>Mit Microsoft anmelden</button><button id="logout" hidden>Abmelden</button></div>
 <nav id="nav"></nav>
 <p id="status" class="mut"></p>
