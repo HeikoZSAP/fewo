@@ -33,12 +33,13 @@ label input,label select,label textarea{display:block;width:100%;color:var(--ink
 #add{position:fixed;right:16px;bottom:16px;border-radius:30px;padding:13px 20px;box-shadow:0 4px 14px #0005}
 .f{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.f>*{flex:1;min-width:110px}
 .scroll{overflow-x:auto}.scroll td,.scroll th{white-space:nowrap}tr.sum td{font-weight:700}
+a{color:var(--a)}header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}header img{width:96px;height:auto;flex:none}
 nav{flex-wrap:wrap}nav button{font-size:13px;flex:1 0 30%}
 </style>
 </head>
 <body>
 <main>
-<h1>Buchhaltung Ferienwohnungen</h1>
+<header><h1>Buchhaltung Ferienwohnungen</h1><img src="logo.png" alt="Logo" onerror="this.remove()"></header>
 <div class="bar"><button id="login" class="pri" hidden>Mit Microsoft anmelden</button><button id="logout" hidden>Abmelden</button><a href="./">Zu den Buchungen</a></div>
 <nav id="nav"></nav>
 <p id="status" class="mut"></p>
